@@ -1,5 +1,5 @@
 
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException  # type: ignore
 from ultralytics import YOLO
 from PIL import Image, UnidentifiedImageError
 from pathlib import Path
