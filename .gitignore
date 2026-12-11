@@ -1,0 +1,22 @@
+
+# Python virtual environment
+yolovenv/
+venv/
+.venv/
+
+# Dataset
+Dataset/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Node dependencies
+node_modules/
+
+# Environment variables
+.env
+.env.*
+
+# Model training outputs (if not required)
+runs/
