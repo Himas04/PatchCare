@@ -63,6 +63,34 @@ const userSchema = new mongoose.Schema(
       type: Date,
       select: false,
     },
+    officerVerificationStatus: {
+      type: String,
+      enum: [
+        "NOT_APPLICABLE",
+        "PENDING_EMAIL",
+        "PENDING_APPROVAL",
+        "APPROVED",
+        "REJECTED",
+        "INACTIVE",
+      ],
+      default: "NOT_APPLICABLE",
+    },
+
+    officerVerifiedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    officerVerifiedAt: {
+      type: Date,
+      default: null,
+    },
+
+    officerRejectionReason: {
+      type: String,
+      default: null,
+    },
   },
   {
     timestamps: true,

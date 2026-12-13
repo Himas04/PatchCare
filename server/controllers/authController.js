@@ -3,6 +3,8 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const nodemailer = require("nodemailer");
+const OfficerProfile = require("../models/OfficerProfile");
+const ApprovedEmailDomain = require("../models/ApprovedEmailDomain");
 
 // ==========================================
 // EMAIL TRANSPORTER
@@ -176,49 +178,61 @@ const registerUser = async (req, res) => {
   }
 };
 
-// ==========================================
-// VERIFY EMAIL
-// ==========================================
 
 const verifyEmail = async (req, res) => {
   try {
-    const { token, email } = req.query;
+    // Get token from query parameter
+    const { token } = req.query;
 
-    if (!token || !email) {
-      return res.status(400).send("Invalid verification link.");
+    if (!token) {
+      return res.status(400).json({
+        success: false,
+        message: "Email verification token is required.",
+      });
     }
 
     const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
 
     const user = await User.findOne({
-      email: email.trim().toLowerCase(),
       emailVerificationToken: hashedToken,
       emailVerificationExpires: { $gt: Date.now() },
     }).select("+emailVerificationToken +emailVerificationExpires");
 
     if (!user) {
-      return res
-        .status(400)
-        .send("Verification link is invalid or has expired.");
+      return res.status(400).json({
+        success: false,
+        message: "Invalid or expired verification link.",
+      });
     }
 
+    // Verify email
     user.isEmailVerified = true;
+
+    // Move officer to administrator approval
+    if (user.role === "officer") {
+      user.officerVerificationStatus = "PENDING_APPROVAL";
+    }
+
+    // Clear verification token
     user.emailVerificationToken = undefined;
     user.emailVerificationExpires = undefined;
 
     await user.save();
 
-    return res.status(200).send(`
-      <div style="font-family: Arial, sans-serif; text-align: center; margin-top: 80px;">
-        <h2>Email Verified Successfully!</h2>
-        <p>Your PathCare account is now verified.</p>
-        <p>You can return to PathCare and log in.</p>
-      </div>
-    `);
+    return res.status(200).json({
+      success: true,
+      message:
+        user.role === "officer"
+          ? "Email verified successfully. Your account is waiting for administrator approval."
+          : "Email verified successfully.",
+    });
   } catch (error) {
-    console.error("Email verification error:", error.message);
+    console.error("Email verification error:", error);
 
-    return res.status(500).send("Email verification failed.");
+    return res.status(500).json({
+      success: false,
+      message: "Email verification failed. Please try again.",
+    });
   }
 };
 
@@ -274,6 +288,31 @@ const loginUser = async (req, res) => {
         success: false,
         message: "Please verify your email before logging in.",
       });
+    }
+    
+    // Check officer administrator approval
+    if (user.role === "officer") {
+      if (user.officerVerificationStatus === "PENDING_APPROVAL") {
+        return res.status(403).json({
+          success: false,
+          message: "Your account is waiting for administrator approval.",
+        });
+      }
+
+      if (user.officerVerificationStatus === "REJECTED") {
+        return res.status(403).json({
+          success: false,
+          message:
+            "Your officer registration was not approved. Please contact the administrator.",
+        });
+      }
+
+      if (user.officerVerificationStatus !== "APPROVED") {
+        return res.status(403).json({
+          success: false,
+          message: "Your officer account is not approved for login.",
+        });
+      }
     }
 
     const token = generateToken(user);
@@ -451,6 +490,166 @@ const resetPassword = async (req, res) => {
 };
 
 // ==========================================
+// REGISTER OFFICER
+// ==========================================
+
+
+const registerOfficer = async (req, res) => {
+  try {
+    const {
+      fullName,
+      email,
+      password,
+      phone,
+      employeeId,
+      authorityName,
+      officeName,
+      positionTitle,
+      assignedAreas,
+    } = req.body;
+
+    // Validate required fields
+    if (
+      !fullName ||
+      typeof fullName !== "string" ||
+      !email ||
+      typeof email !== "string" ||
+      !password ||
+      typeof password !== "string" ||
+      !employeeId ||
+      !authorityName ||
+      !officeName ||
+      !positionTitle
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide all required officer details.",
+      });
+    }
+
+    if (password.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must contain at least 8 characters.",
+      });
+    }
+
+    // Normalize and validate email
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (!emailRegex.test(normalizedEmail)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid email address.",
+      });
+    }
+
+    const emailDomain = normalizedEmail.split("@")[1];
+
+    // Check approved organisation domain
+    const approvedDomain = await ApprovedEmailDomain.findOne({
+      domain: emailDomain,
+      isActive: true,
+    });
+
+    let emailDomainStatus = "MANUAL_REVIEW";
+
+    if (approvedDomain) {
+      // Verify that the domain belongs to the selected authority
+      if (
+        approvedDomain.authorityName.trim().toLowerCase() !==
+        authorityName.trim().toLowerCase()
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "The email domain does not match the selected authority.",
+        });
+      }
+
+      emailDomainStatus = "APPROVED_ORGANISATION";
+    }
+
+    // Check existing email
+    const existingUser = await User.findOne({
+      email: normalizedEmail,
+    });
+
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: "An account with this email already exists.",
+      });
+    }
+
+    // Generate secure password and verification token
+    const hashedPassword = await bcrypt.hash(password, 12);
+
+    const verificationToken = crypto.randomBytes(32).toString("hex");
+
+    const hashedVerificationToken = crypto
+      .createHash("sha256")
+      .update(verificationToken)
+      .digest("hex");
+
+    // Create officer account
+    const officer = await User.create({
+      fullName: fullName.trim(),
+      email: normalizedEmail,
+      password: hashedPassword,
+      phone,
+      role: "officer",
+      isEmailVerified: false,
+      officerVerificationStatus: "PENDING_EMAIL",
+      emailVerificationToken: hashedVerificationToken,
+      emailVerificationExpires: Date.now() + 15 * 60 * 1000,
+    });
+
+    try {
+      // Create officer employment profile
+      await OfficerProfile.create({
+        user: officer._id,
+        employeeId: employeeId.trim(),
+        authorityName: authorityName.trim(),
+        officeName: officeName.trim(),
+        positionTitle: positionTitle.trim(),
+        assignedAreas: Array.isArray(assignedAreas) ? assignedAreas : [],
+        emailDomainStatus,
+      });
+
+      // Send email verification link
+      await sendVerificationEmail(officer, verificationToken);
+    } catch (error) {
+      await OfficerProfile.deleteOne({ user: officer._id });
+      await User.deleteOne({ _id: officer._id });
+      throw error;
+    }
+
+    return res.status(201).json({
+      success: true,
+      message:
+        "Officer registration successful. Please verify your email. Your account will require administrator approval.",
+    });
+  } catch (error) {
+    console.error("Officer registration error:", error);
+
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "This email or employee ID is already registered.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Officer registration failed. Please try again.",
+    });
+  }
+};
+
+
+// ==========================================
 // EXPORT CONTROLLERS
 // ==========================================
 
@@ -460,4 +659,5 @@ module.exports = {
   loginUser,
   forgotPassword,
   resetPassword,
+  registerOfficer
 };
