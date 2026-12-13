@@ -10,6 +10,8 @@ const {
   getPendingOfficers,
   approveOfficer,
   rejectOfficer,
+  getAllOfficers,
+  updateOfficerAccountStatus
 } = require("../controllers/adminController");
 
 const router = express.Router();
@@ -65,5 +67,22 @@ router.patch(
   authorize("administrator"),
   rejectOfficer
 );
+
+// Admin officer management
+router.get(
+  "/officers",
+  protect,
+  authorize("administrator"),
+  getAllOfficers
+);
+
+// Admin officer account status management
+router.patch(
+  "/officers/:id/status",
+  protect,
+  authorize("administrator"),
+  updateOfficerAccountStatus,
+);  
+
 
 module.exports = router;

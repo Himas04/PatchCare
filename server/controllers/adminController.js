@@ -238,7 +238,7 @@ const approveOfficer = async (req, res) => {
   }
 };
 
-// Reject an officer
+
 const rejectOfficer = async (req, res) => {
   try {
     const { id } = req.params;
@@ -299,6 +299,155 @@ const rejectOfficer = async (req, res) => {
 };
 
 // ==========================================
+// ADMIN OFFICER MANAGEMENT
+// ==========================================
+
+// Get all officers with optional status filtering
+const getAllOfficers = async (req, res) => {
+  try {
+    const { status } = req.query;
+
+    const filter = {
+      role: "officer",
+    };
+
+    const allowedStatuses = [
+      "PENDING_EMAIL",
+      "PENDING_APPROVAL",
+      "APPROVED",
+      "REJECTED",
+      "INACTIVE",
+    ];
+
+    if (status) {
+      const normalizedStatus = status.toUpperCase();
+
+      if (!allowedStatuses.includes(normalizedStatus)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid officer verification status.",
+        });
+      }
+
+      filter.officerVerificationStatus = normalizedStatus;
+    }
+
+    const officers = await User.find(filter)
+      .select(
+        "fullName email phone role isActive isEmailVerified officerVerificationStatus officerVerifiedAt officerRejectionReason createdAt"
+      )
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const officersWithProfiles = await Promise.all(
+      officers.map(async (officer) => {
+        const profile = await OfficerProfile.findOne({
+          user: officer._id,
+        })
+          .select(
+            "employeeId authorityName officeName positionTitle supervisor assignedAreas emailDomainStatus"
+          )
+          .lean();
+
+        return {
+          ...officer,
+          officerProfile: profile,
+        };
+      })
+    );
+
+    return res.status(200).json({
+      success: true,
+      count: officersWithProfiles.length,
+      officers: officersWithProfiles,
+    });
+  } catch (error) {
+    console.error("Get all officers error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Server error while retrieving officers.",
+    });
+  }
+};
+
+// ==========================================
+// ADMIN OFFICER ACCOUNT STATUS MANAGEMENT
+// ==========================================
+
+const updateOfficerAccountStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { isActive } = req.body;
+
+    if (typeof isActive !== "boolean") {
+      return res.status(400).json({
+        success: false,
+        message: "isActive must be true or false.",
+      });
+    }
+
+    const officer = await User.findOne({
+      _id: id,
+      role: "officer",
+    });
+
+    if (!officer) {
+      return res.status(404).json({
+        success: false,
+        message: "Officer account not found.",
+      });
+    }
+
+    if (isActive) {
+      if (officer.officerVerificationStatus !== "INACTIVE") {
+        return res.status(400).json({
+          success: false,
+          message: "Only inactive officers can be reactivated.",
+        });
+      }
+
+      officer.isActive = true;
+      officer.officerVerificationStatus = "APPROVED";
+    } else {
+      if (officer.officerVerificationStatus !== "APPROVED") {
+        return res.status(400).json({
+          success: false,
+          message: "Only approved officers can be deactivated.",
+        });
+      }
+
+      officer.isActive = false;
+      officer.officerVerificationStatus = "INACTIVE";
+    }
+
+    await officer.save();
+
+    return res.status(200).json({
+      success: true,
+      message: isActive
+        ? "Officer account reactivated successfully."
+        : "Officer account deactivated successfully.",
+      officer: {
+        id: officer._id,
+        fullName: officer.fullName,
+        email: officer.email,
+        isActive: officer.isActive,
+        officerVerificationStatus: officer.officerVerificationStatus,
+      },
+    });
+  } catch (error) {
+    console.error("Update officer account status error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Server error while updating officer account.",
+    });
+  }
+};
+
+
+// ==========================================
 // EXPORT CONTROLLER FUNCTIONS
 // ==========================================
 
@@ -312,4 +461,10 @@ module.exports = {
   getPendingOfficers,
   approveOfficer,
   rejectOfficer,
+
+  // Admin officer management functions
+    getAllOfficers,
+
+    // Admin officer account status management functions
+    updateOfficerAccountStatus,
 };
