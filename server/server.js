@@ -6,6 +6,7 @@ const connectDB = require("./config/db");
 const aiRoutes = require("./routes/aiRoutes");
 const authRoutes = require("./routes/authRoutes");
 const adminRoutes = require("./routes/adminRoutes");
+const complaintRoutes = require("./routes/complaintRoutes");
 
 
 const app = express();
@@ -23,6 +24,9 @@ app.use("/api/auth", authRoutes);
 
 // Admin routes
 app.use("/api/admin", adminRoutes);
+
+// Complaint routes
+app.use("/api/complaints", complaintRoutes);
 
 // Health check
 app.get("/health", (req, res) => {
