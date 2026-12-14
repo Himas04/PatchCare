@@ -1,18 +1,54 @@
 const express = require("express");
+
+// Middleware for authentication and authorization
 const { protect, authorize } = require("../middleware/authMiddleware");
+
+// Email domain management
 const {
   addEmailDomain,
   getEmailDomains,
   updateEmailDomainStatus,
 } = require("../controllers/emailDomainController");
 
+// Officer approval management
 const {
   getPendingOfficers,
   approveOfficer,
   rejectOfficer,
   getAllOfficers,
-  updateOfficerAccountStatus
+  updateOfficerAccountStatus,
 } = require("../controllers/adminController");
+
+// Complaint management
+const {
+  getAllComplaintsForAdmin,
+  getComplaintByIdForAdmin,
+  approveComplaint,
+  rejectComplaint,
+} = require("../controllers/complaintController");
+
+// Authority management
+const {
+  createAuthority,
+  getAllAuthorities,
+} = require("../controllers/authorityController");
+
+// Office management
+const { createOffice } = require("../controllers/officeController");
+
+// Road management
+const { createRoad, getAllRoads } = require("../controllers/roadController");
+
+// Position management
+const {
+  createPosition,
+  getAllPositions,
+} = require("../controllers/positionController");
+
+// Officer assignment management
+const {
+  assignOfficer,
+} = require("../controllers/officerAssignmentController");
 
 const router = express.Router();
 
@@ -30,51 +66,46 @@ router.post(
   "/email-domains",
   protect,
   authorize("administrator"),
-  addEmailDomain
+  addEmailDomain,
 );
 
 router.get(
   "/email-domains",
   protect,
   authorize("administrator"),
-  getEmailDomains
+  getEmailDomains,
 );
 
 router.patch(
   "/email-domains/:id",
   protect,
   authorize("administrator"),
-  updateEmailDomainStatus
+  updateEmailDomainStatus,
 );
 // Officer approval management
 router.get(
   "/pending-officers",
   protect,
   authorize("administrator"),
-  getPendingOfficers
+  getPendingOfficers,
 );
 
 router.patch(
   "/officers/:id/approve",
   protect,
   authorize("administrator"),
-  approveOfficer
+  approveOfficer,
 );
 
 router.patch(
   "/officers/:id/reject",
   protect,
   authorize("administrator"),
-  rejectOfficer
+  rejectOfficer,
 );
 
 // Admin officer management
-router.get(
-  "/officers",
-  protect,
-  authorize("administrator"),
-  getAllOfficers
-);
+router.get("/officers", protect, authorize("administrator"), getAllOfficers);
 
 // Admin officer account status management
 router.patch(
@@ -82,7 +113,94 @@ router.patch(
   protect,
   authorize("administrator"),
   updateOfficerAccountStatus,
-);  
+);
 
+// Admin complaint management
+router.get(
+  "/complaints",
+  protect,
+  authorize("administrator"),
+  getAllComplaintsForAdmin,
+);
+
+// Admin retrieves an individual complaint
+router.get(
+  "/complaints/:id",
+  protect,
+  authorize("administrator"),
+  getComplaintByIdForAdmin,
+);
+
+// Admin approves a complaint
+router.patch(
+  "/complaints/:id/approve",
+  protect,
+  authorize("administrator"),
+  approveComplaint,
+);
+
+// Admin rejects a complaint
+router.patch(
+  "/complaints/:id/reject",
+  protect,
+  authorize("administrator"),
+  rejectComplaint,
+);
+
+// Admin authority management
+router.post(
+  "/authorities",
+  protect,
+  authorize("administrator"),
+  createAuthority,
+);
+
+router.get(
+  "/authorities",
+  protect,
+  authorize("administrator"),
+  getAllAuthorities,
+);
+
+// Admin office management
+router.post("/offices", protect, authorize("administrator"), createOffice);
+
+// ROAD MANAGEMENT
+router.post(
+  "/roads",
+  protect,
+  authorize("administrator"),
+  createRoad
+);
+
+router.get(
+  "/roads",
+  protect,
+  authorize("administrator"),
+  getAllRoads
+);
+
+// POSITION MANAGEMENT
+router.post(
+  "/positions",
+  protect,
+  authorize("administrator"),
+  createPosition
+);
+
+router.get(
+  "/positions",
+  protect,
+  authorize("administrator"),
+  getAllPositions
+);
+
+// Admin assigns authority, office, position, supervisor and roads
+router.patch(
+  "/officers/:id/assign",
+  protect,
+  authorize("administrator"),
+  assignOfficer
+);
 
 module.exports = router;

@@ -1,0 +1,146 @@
+const Road = require("../models/Road");
+const Authority = require("../models/Authority");
+const Office = require("../models/Office");
+
+// ==========================================
+// CREATE ROAD
+// ==========================================
+
+const createRoad = async (req, res) => {
+  try {
+    const {
+      name,
+      roadCode,
+      roadType,
+      authority,
+      office,
+      district,
+      province,
+      startLocation,
+      endLocation,
+      geometry,
+    } = req.body;
+
+    if (!name || !roadCode || !roadType || !authority || !district) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Name, road code, road type, authority and district are required.",
+      });
+    }
+
+    // Verify that the authority exists and is active
+    const existingAuthority = await Authority.findOne({
+      _id: authority,
+      isActive: true,
+    });
+
+    if (!existingAuthority) {
+      return res.status(404).json({
+        success: false,
+        message: "Active authority not found.",
+      });
+    }
+
+    // If an office is provided, verify its authority relationship
+    if (office) {
+      const existingOffice = await Office.findOne({
+        _id: office,
+        authority,
+        isActive: true,
+      });
+
+      if (!existingOffice) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "The selected office is invalid, inactive or belongs to another authority.",
+        });
+      }
+    }
+
+    const normalizedCode = roadCode.trim().toUpperCase();
+
+    const existingRoad = await Road.findOne({
+      roadCode: normalizedCode,
+    });
+
+    if (existingRoad) {
+      return res.status(409).json({
+        success: false,
+        message: "A road with this code already exists.",
+      });
+    }
+
+    const road = await Road.create({
+      name: name.trim(),
+      roadCode: normalizedCode,
+      roadType,
+      authority,
+      office: office || null,
+      district: district.trim(),
+      province: province || "",
+      startLocation: startLocation || "",
+      endLocation: endLocation || "",
+      geometry: geometry || undefined,
+      createdBy: req.user.id,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Road created successfully.",
+      road,
+    });
+  } catch (error) {
+    console.error("Create road error:", error);
+
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "A road with this code already exists.",
+      });
+    }
+
+    if (error.name === "CastError") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid authority or office ID.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Server error while creating road.",
+    });
+  }
+};
+// ==========================================
+// GET ALL ROADS
+// ==========================================
+const getAllRoads = async (req, res) => {
+  try {
+    const roads = await Road.find()
+      .populate("authority", "name code authorityType")
+      .populate("office", "name code district")
+      .populate("createdBy", "name email")
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: roads.length,
+      roads,
+    });
+  } catch (error) {
+    console.error("Get all roads error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Server error while retrieving roads.",
+    });
+  }
+};
+
+module.exports = {
+  createRoad,
+  getAllRoads,
+};

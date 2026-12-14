@@ -160,6 +160,7 @@ const complaintSchema = new mongoose.Schema(
       type: String,
       enum: [
         "SUBMITTED",
+        "REJECTED",
         "AI_ANALYSIS",
         "PENDING_AUTHORITY_VERIFICATION",
         "ASSIGNED",
