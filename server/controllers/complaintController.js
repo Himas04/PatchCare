@@ -267,7 +267,6 @@ const createComplaint = async (req, res) => {
   }
 };
 
-
 // @desc    Get complaints submitted by the logged-in citizen
 // @route   GET /api/complaints/my-complaints
 // @access  Private (Citizen)
@@ -277,7 +276,7 @@ const getMyComplaints = async (req, res) => {
       citizen: req.user.id,
     })
       .select(
-        "complaintId description damageType images image location aiDetection status statusHistory createdAt updatedAt"
+        "complaintId description damageType images image location aiDetection status statusHistory createdAt updatedAt",
       )
       .sort({ createdAt: -1 })
       .lean();
@@ -297,7 +296,229 @@ const getMyComplaints = async (req, res) => {
   }
 };
 
+// @desc    Get a specific complaint by ID for the logged-in citizen
+// @route   GET /api/complaints/:id
+// @access  Private (Citizen)
+const getComplaintById = async (req, res) => {
+  try {
+    const complaint = await Complaint.findOne({
+      _id: req.params.id,
+      citizen: req.user.id,
+    }).lean();
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Complaint not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      complaint,
+    });
+  } catch (error) {
+    console.error("Get complaint by ID error:", error);
+
+    if (error.name === "CastError") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve complaint.",
+    });
+  }
+};
+
+// @desc    Get a specific complaint by ID for admin
+// @route   GET /api/admin/complaints/:id
+// @access  Private (Administrator)
+const getComplaintByIdForAdmin = async (req, res) => {
+  try {
+    const complaint = await Complaint.findById(req.params.id)
+      .populate("citizen", "name email")
+      .lean();
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Complaint not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      complaint,
+    });
+  } catch (error) {
+    console.error("Admin get complaint by ID error:", error);
+
+    if (error.name === "CastError") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve complaint.",
+    });
+  }
+};
+
+// @desc    Get all complaints for admin review
+// @route   GET /api/admin/complaints
+// @access  Private (Admin)
+const getAllComplaintsForAdmin = async (req, res) => {
+  try {
+    const complaints = await Complaint.find()
+      .populate("citizen", "name email")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      count: complaints.length,
+      complaints,
+    });
+  } catch (error) {
+    console.error("Admin get all complaints error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve complaints.",
+    });
+  }
+};
+
+// @desc    Approve a complaint for authority verification
+// @route   PATCH /api/admin/complaints/:id/approve
+// @access  Private (Administrator)
+const approveComplaint = async (req, res) => {
+  try {
+    const complaint = await Complaint.findById(req.params.id);
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Complaint not found.",
+      });
+    }
+
+    if (complaint.status !== "SUBMITTED") {
+      return res.status(400).json({
+        success: false,
+        message: "Only submitted complaints can be approved.",
+      });
+    }
+
+    complaint.status = "PENDING_AUTHORITY_VERIFICATION";
+
+    complaint.statusHistory.push({
+      status: "PENDING_AUTHORITY_VERIFICATION",
+      updatedBy: req.user.id,
+      note: "Complaint approved by administrator for authority verification.",
+      updatedAt: new Date(),
+    });
+
+    await complaint.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Complaint approved for authority verification.",
+      complaint,
+    });
+  } catch (error) {
+    console.error("Approve complaint error:", error);
+
+    if (error.name === "CastError") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to approve complaint.",
+    });
+  }
+};
+
+// @desc    Reject a complaint
+// @route   PATCH /api/admin/complaints/:id/reject
+// @access  Private (Administrator)
+const rejectComplaint = async (req, res) => {
+  try {
+    const { reason } = req.body;
+
+    if (!reason || !reason.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Rejection reason is required.",
+      });
+    }
+
+    const complaint = await Complaint.findById(req.params.id);
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Complaint not found.",
+      });
+    }
+
+    if (complaint.status !== "SUBMITTED") {
+      return res.status(400).json({
+        success: false,
+        message: "Only submitted complaints can be rejected.",
+      });
+    }
+
+    complaint.status = "REJECTED";
+
+    complaint.statusHistory.push({
+      status: "REJECTED",
+      updatedBy: req.user.id,
+      note: reason.trim(),
+      updatedAt: new Date(),
+    });
+
+    await complaint.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Complaint rejected successfully.",
+      complaint,
+    });
+  } catch (error) {
+    console.error("Reject complaint error:", error);
+
+    if (error.name === "CastError") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to reject complaint.",
+    });
+  }
+};
+
 module.exports = {
   createComplaint,
   getMyComplaints,
+  getComplaintById,
+  getAllComplaintsForAdmin,
+  getComplaintByIdForAdmin,
+  approveComplaint,
+  rejectComplaint,
 };

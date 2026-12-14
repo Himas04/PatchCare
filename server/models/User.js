@@ -32,28 +32,68 @@ const userSchema = new mongoose.Schema(
       default: null,
     },
 
+    // User role
     role: {
       type: String,
       enum: ["citizen", "officer", "supervisor", "administrator", "moderator"],
       default: "citizen",
     },
 
+    // Officer organisation assignment
+    authority: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Authority",
+      default: null,
+    },
+
+    office: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Office",
+      default: null,
+    },
+
+    position: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Position",
+      default: null,
+    },
+
+    supervisor: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    assignedRoads: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Road",
+      },
+    ],
+
+    // Account status
     isActive: {
       type: Boolean,
       default: true,
     },
+
+    // Email verification
     isEmailVerified: {
       type: Boolean,
       default: false,
     },
+
     emailVerificationToken: {
       type: String,
       select: false,
     },
+
     emailVerificationExpires: {
       type: Date,
       select: false,
     },
+
+    // Password reset
     passwordResetToken: {
       type: String,
       select: false,
@@ -63,6 +103,8 @@ const userSchema = new mongoose.Schema(
       type: Date,
       select: false,
     },
+
+    // Officer verification
     officerVerificationStatus: {
       type: String,
       enum: [
