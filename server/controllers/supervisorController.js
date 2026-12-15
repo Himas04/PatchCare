@@ -249,7 +249,85 @@ const reviewCompletionEvidence = async (req, res) => {
   }
 };
 
+// Get complaints escalated to the logged-in supervisor or administrator
+const getMyEscalatedComplaints = async (req, res) => {
+  try {
+    const reviewerId = req.user._id || req.user.id;
+
+    const reviewer = await User.findById(reviewerId).populate("position");
+
+    if (!reviewer || !reviewer.isActive) {
+      return res.status(403).json({
+        success: false,
+        message: "Your account is not authorized.",
+      });
+    }
+
+    // Administrators can view all escalated complaints.
+    if (reviewer.role !== "administrator") {
+      if (!["supervisor", "officer"].includes(reviewer.role)) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not authorized to view escalated complaints.",
+        });
+      }
+
+      if (
+        reviewer.role === "officer" &&
+        reviewer.officerVerificationStatus !== "APPROVED"
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: "Your officer account is not approved.",
+        });
+      }
+
+      if (
+        !reviewer.position ||
+        !reviewer.position.isActive ||
+        !reviewer.position.canReviewEscalations
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: "Your position does not have escalation review permission.",
+        });
+      }
+    }
+
+    // Supervisors see only complaints escalated to them.
+    // Administrators can see all escalated complaints.
+    const query = {
+      "escalation.escalatedTo": { $ne: null },
+    };
+
+    if (reviewer.role !== "administrator") {
+      query["escalation.escalatedTo"] = reviewer._id;
+    }
+
+    const complaints = await Complaint.find(query)
+      .populate("citizen", "fullName email")
+      .populate("assignedOfficer", "fullName email")
+      .populate("escalation.escalatedTo", "fullName email")
+      .populate("roadId", "name roadCode")
+      .sort({ "escalation.lastEscalatedAt": -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: complaints.length,
+      complaints,
+    });
+  } catch (error) {
+    console.error("Get escalated complaints error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve escalated complaints.",
+    });
+  }
+};
+
 module.exports = {
   getPendingCompletionReviews,
   reviewCompletionEvidence,
+  getMyEscalatedComplaints,
 };

@@ -1,6 +1,7 @@
 const Road = require("../models/Road");
 const Authority = require("../models/Authority");
 const Office = require("../models/Office");
+const Area = require("../models/Area");
 
 // ==========================================
 // CREATE ROAD
@@ -14,6 +15,7 @@ const createRoad = async (req, res) => {
       roadType,
       authority,
       office,
+      area,
       district,
       province,
       startLocation,
@@ -21,11 +23,11 @@ const createRoad = async (req, res) => {
       geometry,
     } = req.body;
 
-    if (!name || !roadCode || !roadType || !authority || !district) {
+    if (!name || !roadCode || !roadType || !authority || !area || !district) {
       return res.status(400).json({
         success: false,
         message:
-          "Name, road code, road type, authority and district are required.",
+          "Name, road code, road type, authority, area and district are required.",
       });
     }
 
@@ -58,6 +60,20 @@ const createRoad = async (req, res) => {
         });
       }
     }
+    // Verify that the selected area belongs to the selected office
+    const existingArea = await Area.findOne({
+      _id: area,
+      office,
+      isActive: true,
+    });
+
+    if (!existingArea) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "The selected area is invalid, inactive or does not belong to this office.",
+      });
+    }
 
     const normalizedCode = roadCode.trim().toUpperCase();
 
@@ -78,6 +94,7 @@ const createRoad = async (req, res) => {
       roadType,
       authority,
       office: office || null,
+      area,
       district: district.trim(),
       province: province || "",
       startLocation: startLocation || "",
@@ -123,6 +140,7 @@ const getAllRoads = async (req, res) => {
       .populate("authority", "name code authorityType")
       .populate("office", "name code district")
       .populate("createdBy", "name email")
+      .populate("area", "name code district")
       .sort({ createdAt: -1 });
 
     return res.status(200).json({
@@ -155,8 +173,6 @@ const updateRoadArea = async (req, res) => {
         message: "Area ID is required.",
       });
     }
-
-    const Area = require("../models/Area");
 
     const road = await Road.findById(id);
 

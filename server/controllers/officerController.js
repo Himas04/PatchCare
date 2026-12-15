@@ -123,8 +123,13 @@ const updateComplaintProgress = async (req, res) => {
       updatedAt: new Date(),
     });
 
-    complaint.escalation.lastQualifyingUpdateAt = new Date();
+  const qualifyingUpdateDate = new Date();
 
+  complaint.escalation.lastQualifyingUpdateAt = qualifyingUpdateDate;
+
+  complaint.escalation.nextEscalationAt = new Date(
+    qualifyingUpdateDate.getTime() + 10 * 24 * 60 * 60 * 1000,
+  );
     await complaint.save();
 
     return res.status(200).json({
