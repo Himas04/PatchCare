@@ -219,6 +219,11 @@ const complaintSchema = new mongoose.Schema(
         type: Date,
         default: null,
       },
+      escalatedTo: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        default: null,
+      },
     },
   },
   {

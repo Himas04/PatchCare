@@ -9,6 +9,9 @@ const adminRoutes = require("./routes/adminRoutes");
 const complaintRoutes = require("./routes/complaintRoutes");
 const officerRoutes = require("./routes/officerRoutes");
 const supervisorRoutes = require("./routes/supervisorRoutes");
+const roadRoutes = require("./routes/roadRoutes");
+
+const { startEscalationService } = require("./services/escalationService");
 
 
 const app = express();
@@ -36,6 +39,9 @@ app.use("/api/officers", officerRoutes)
 // Supervisor routes
 app.use("/api/supervisor", supervisorRoutes);
 
+// Road routes
+app.use("/api/roads", roadRoutes);
+
 // Health check
 app.get("/health", (req, res) => {
   res.status(200).json({
@@ -47,8 +53,13 @@ app.get("/health", (req, res) => {
 // Start server after MongoDB connects
 const startServer = async () => {
   try {
+    // Connect to MongoDB
     await connectDB();
 
+    // Start automatic complaint escalation service
+    startEscalationService();
+
+    // Start Express server
     app.listen(PORT, () => {
       console.log(`PathCare backend running on port ${PORT}`);
     });

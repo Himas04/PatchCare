@@ -626,9 +626,11 @@ const verifyComplaintRouting = async (req, res) => {
 
     // Only allow complaints awaiting routing verification
     if (
-      !["SUBMITTED", "PENDING_AUTHORITY_VERIFICATION", "PENDING_OFFICER_ASSIGNMENT"].includes(
-        complaint.status,
-      )
+      ![
+        "SUBMITTED",
+        "PENDING_AUTHORITY_VERIFICATION",
+        "PENDING_OFFICER_ASSIGNMENT",
+      ].includes(complaint.status)
     ) {
       return res.status(400).json({
         success: false,
@@ -684,15 +686,31 @@ const verifyComplaintRouting = async (req, res) => {
       // Select officer with the lowest active workload
       const selectedOfficer = eligibleOfficers[0].officer;
 
-      // Automatically assign the complaint
+      const assignmentDate = new Date();
+
+      // Assign complaint
       complaint.assignedOfficer = selectedOfficer._id;
-      complaint.assignedAt = new Date();
+      complaint.assignedAt = assignmentDate;
       complaint.status = "ASSIGNED";
 
+      // Initialise the 10-day escalation timer
+      complaint.escalation.level = 0;
+      complaint.escalation.lastQualifyingUpdateAt = assignmentDate;
+
+      complaint.escalation.nextEscalationAt = new Date(
+        assignmentDate.getTime() + 10 * 24 * 60 * 60 * 1000,
+      );
+
+      complaint.escalation.lastEscalatedAt = null;
+
+      // Record assignment in status history
       complaint.statusHistory.push({
         status: "ASSIGNED",
         updatedBy: req.user.id,
-        note: `Routing verified. Automatically assigned to ${selectedOfficer.fullName || selectedOfficer.email}.`,
+        note: `Routing verified. Automatically assigned to ${
+          selectedOfficer.fullName || selectedOfficer.email
+        }. 10-day escalation timer started.`,
+        updatedAt: assignmentDate,
       });
     } else {
       // No eligible officer: keep it for manual assignment
@@ -704,16 +722,18 @@ const verifyComplaintRouting = async (req, res) => {
         status: "PENDING_OFFICER_ASSIGNMENT",
         updatedBy: req.user.id,
         note: "Routing verified, but no eligible officer was found. Manual officer assignment is required.",
+        updatedAt: new Date(),
       });
     }
 
+    // Save complaint
     await complaint.save();
 
     return res.status(200).json({
       success: true,
       message:
         eligibleOfficers.length > 0
-          ? "Routing verified and officer automatically assigned."
+          ? "Routing verified and officer automatically assigned. 10-day escalation timer started."
           : "Routing verified. No eligible officer found; manual assignment is required.",
       complaint,
       assignment: {
@@ -732,6 +752,7 @@ const verifyComplaintRouting = async (req, res) => {
     });
   }
 };
+
 
 
 module.exports = {

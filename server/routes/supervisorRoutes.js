@@ -3,6 +3,7 @@ const express = require("express");
 const {
   getPendingCompletionReviews,
   reviewCompletionEvidence,
+  getMyEscalatedComplaints,
 } = require("../controllers/supervisorController");
 
 const { protect, authorize } = require("../middleware/authMiddleware");
@@ -24,5 +25,11 @@ router.patch(
   authorize("supervisor", "administrator", "officer"),
   reviewCompletionEvidence,
 );
-
+// View complaints escalated to the logged-in supervisor
+router.get(
+  "/escalated-complaints",
+  protect,
+  authorize("supervisor", "administrator", "officer"),
+  getMyEscalatedComplaints,
+);
 module.exports = router;
