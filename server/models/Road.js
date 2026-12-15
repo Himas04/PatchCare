@@ -34,6 +34,12 @@ const roadSchema = new mongoose.Schema(
       default: null,
     },
 
+    area: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Area",
+      default: null,
+    },
+
     district: {
       type: String,
       required: [true, "District is required."],
@@ -88,6 +94,7 @@ const roadSchema = new mongoose.Schema(
 
 roadSchema.index({ authority: 1, district: 1 });
 roadSchema.index({ office: 1, district: 1 });
+roadSchema.index({ area: 1, district: 1 });
 
 // Geospatial index for road location matching
 roadSchema.index({ geometry: "2dsphere" });

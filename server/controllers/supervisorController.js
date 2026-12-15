@@ -1,0 +1,255 @@
+const mongoose = require("mongoose");
+
+const Complaint = require("../models/Complaint");
+const RepairEvidence = require("../models/RepairEvidence");
+const User = require("../models/User");
+const Position = require("../models/Position");
+
+// Check whether the logged-in user can review this evidence
+const canReviewEvidence = async (reviewer, officer) => {
+  // Administrator oversight
+  if (reviewer.role === "administrator" && reviewer.isActive) {
+    return true;
+  }
+
+  // Supervisor must be active
+  if (
+    !reviewer.isActive ||
+    !["supervisor", "officer"].includes(reviewer.role)
+  ) {
+    return false;
+  }
+
+  // Reviewer must be the assigned officer's verified supervisor
+  if (
+    !officer.supervisor ||
+    String(officer.supervisor) !== String(reviewer._id)
+  ) {
+    return false;
+  }
+
+  // Check supervisor position permission
+  const position = await Position.findOne({
+    _id: reviewer.position,
+    isActive: true,
+    canReviewEscalations: true,
+  });
+
+  return Boolean(position);
+};
+
+// Get complaints awaiting completion verification
+const getPendingCompletionReviews = async (req, res) => {
+  try {
+    const reviewerId = req.user._id || req.user.id;
+
+    const reviewer = await User.findById(reviewerId).populate("position");
+
+    if (!reviewer || !reviewer.isActive) {
+      return res.status(403).json({
+        success: false,
+        message: "Your account is not authorized.",
+      });
+    }
+
+    if (reviewer.role !== "administrator") {
+      if (!reviewer.position?.canReviewEscalations) {
+        return res.status(403).json({
+          success: false,
+          message: "You do not have permission to review completion evidence.",
+        });
+      }
+    }
+
+    const evidenceRecords = await RepairEvidence.find({
+      $or: [
+        { verificationStatus: "PENDING" },
+        { verificationStatus: { $exists: false } },
+      ],
+    })
+      .populate({
+        path: "complaint",
+        match: { status: "COMPLETION_VERIFICATION" },
+        populate: [
+          { path: "citizen", select: "fullName" },
+          { path: "roadId", select: "name roadCode" },
+        ],
+      })
+      .populate("officer", "fullName email supervisor")
+      .sort({ submittedAt: 1 });
+
+    const authorizedRecords = [];
+
+    for (const evidence of evidenceRecords) {
+      if (!evidence.complaint || !evidence.officer) continue;
+
+      const allowed = await canReviewEvidence(reviewer, evidence.officer);
+
+      if (allowed) authorizedRecords.push(evidence);
+    }
+
+    return res.status(200).json({
+      success: true,
+      count: authorizedRecords.length,
+      evidence: authorizedRecords,
+    });
+  } catch (error) {
+    console.error("Get pending completion reviews error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve pending completion reviews.",
+    });
+  }
+};
+
+const reviewCompletionEvidence = async (req, res) => {
+  try {
+    const reviewerId = req.user._id || req.user.id;
+    const { evidenceId } = req.params;
+    const { decision, reviewNote } = req.body;
+
+    // Validate evidence ID
+    if (!mongoose.Types.ObjectId.isValid(evidenceId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid evidence ID.",
+      });
+    }
+
+    // Validate decision
+    const allowedDecisions = ["APPROVED", "MORE_EVIDENCE_REQUIRED"];
+
+    if (!allowedDecisions.includes(decision)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid review decision.",
+      });
+    }
+
+    // Require a reason when requesting more evidence
+    if (
+      decision === "MORE_EVIDENCE_REQUIRED" &&
+      (!reviewNote || !reviewNote.trim())
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "A review note is required when requesting more evidence.",
+      });
+    }
+
+    const reviewer = await User.findById(reviewerId).populate("position");
+
+    if (!reviewer || !reviewer.isActive) {
+      return res.status(403).json({
+        success: false,
+        message: "Your account is not authorized.",
+      });
+    }
+
+    const evidence = await RepairEvidence.findById(evidenceId);
+
+    if (!evidence) {
+      return res.status(404).json({
+        success: false,
+        message: "Repair evidence not found.",
+      });
+    }
+
+    // Only pending evidence can be reviewed
+    if (evidence.verificationStatus !== "PENDING") {
+      return res.status(400).json({
+        success: false,
+        message: "This evidence has already been reviewed.",
+      });
+    }
+
+    const officer = await User.findById(evidence.officer);
+
+    if (!officer || !officer.isActive) {
+      return res.status(400).json({
+        success: false,
+        message: "The assigned officer is not active.",
+      });
+    }
+
+    // Verify supervisor relationship or administrator oversight
+    const allowed = await canReviewEvidence(reviewer, officer);
+
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to review this evidence.",
+      });
+    }
+
+    const complaint = await Complaint.findById(evidence.complaint);
+
+    if (!complaint || complaint.status !== "COMPLETION_VERIFICATION") {
+      return res.status(400).json({
+        success: false,
+        message: "Complaint is not awaiting completion verification.",
+      });
+    }
+
+    // Save review details
+    evidence.verificationStatus = decision;
+    evidence.reviewedBy = reviewer._id;
+    evidence.reviewedAt = new Date();
+    evidence.reviewNote = reviewNote?.trim() || "";
+
+    await evidence.save();
+
+    // Update complaint history
+    if (decision === "APPROVED") {
+      complaint.status = "CLOSED";
+
+      complaint.statusHistory.push({
+        status: "CLOSED",
+        updatedBy: reviewer._id,
+        note: "Repair evidence approved by an authorized reviewer. Complaint closed.",
+      });
+    } else {
+      // Keep the complaint in verification until further evidence is submitted
+      complaint.statusHistory.push({
+        status: "COMPLETION_VERIFICATION",
+        updatedBy: reviewer._id,
+        note: `Further evidence requested: ${reviewNote.trim()}`,
+      });
+    }
+
+    await complaint.save();
+
+    return res.status(200).json({
+      success: true,
+      message:
+        decision === "APPROVED"
+          ? "Repair evidence approved. Complaint closed."
+          : "Further repair evidence requested.",
+      evidence: {
+        _id: evidence._id,
+        verificationStatus: evidence.verificationStatus,
+        reviewedBy: evidence.reviewedBy,
+        reviewedAt: evidence.reviewedAt,
+        reviewNote: evidence.reviewNote,
+      },
+      complaint: {
+        _id: complaint._id,
+        complaintId: complaint.complaintId,
+        status: complaint.status,
+      },
+    });
+  } catch (error) {
+    console.error("Review completion evidence error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to review completion evidence.",
+    });
+  }
+};
+
+module.exports = {
+  getPendingCompletionReviews,
+  reviewCompletionEvidence,
+};

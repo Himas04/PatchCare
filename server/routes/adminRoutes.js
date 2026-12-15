@@ -17,6 +17,7 @@ const {
   rejectOfficer,
   getAllOfficers,
   updateOfficerAccountStatus,
+  createSupervisor,
 } = require("../controllers/adminController");
 
 // Complaint management
@@ -25,6 +26,7 @@ const {
   getComplaintByIdForAdmin,
   approveComplaint,
   rejectComplaint,
+  verifyComplaintRouting,
 } = require("../controllers/complaintController");
 
 // Authority management
@@ -37,7 +39,7 @@ const {
 const { createOffice } = require("../controllers/officeController");
 
 // Road management
-const { createRoad, getAllRoads } = require("../controllers/roadController");
+const { createRoad, getAllRoads, updateRoadArea } = require("../controllers/roadController");
 
 // Position management
 const {
@@ -48,7 +50,14 @@ const {
 // Officer assignment management
 const {
   assignOfficer,
+    getEligibleOfficersForComplaint,
 } = require("../controllers/officerAssignmentController");
+
+// Area management
+const {
+  createArea,
+  getAllAreas,
+} = require("../controllers/areaController");
 
 const router = express.Router();
 
@@ -147,6 +156,22 @@ router.patch(
   rejectComplaint,
 );
 
+// Admin verifies complaint road, authority and office
+router.patch(
+  "/complaints/:id/verify-routing",
+  protect,
+  authorize("administrator"),
+  verifyComplaintRouting
+);
+
+// Admin retrieves eligible officers for a complaint
+router.get(
+  "/complaints/:complaintId/eligible-officers",
+  protect,
+  authorize("administrator"),
+  getEligibleOfficersForComplaint,
+);
+
 // Admin authority management
 router.post(
   "/authorities",
@@ -180,6 +205,14 @@ router.get(
   getAllRoads
 );
 
+// UPDATE ROAD AREA
+router.patch(
+  "/roads/:id/area",
+  protect,
+  authorize("administrator"),
+  updateRoadArea
+);
+
 // POSITION MANAGEMENT
 router.post(
   "/positions",
@@ -195,12 +228,35 @@ router.get(
   getAllPositions
 );
 
+// AREA MANAGEMENT
+router.post(
+  "/areas",
+  protect,
+  authorize("administrator"),
+  createArea
+);
+
+router.get(
+  "/areas",
+  protect,
+  authorize("administrator"),
+  getAllAreas
+);
+
 // Admin assigns authority, office, position, supervisor and roads
 router.patch(
   "/officers/:id/assign",
   protect,
   authorize("administrator"),
   assignOfficer
+);
+
+// Admin creates supervisor account
+router.post(
+  "/supervisors",
+  protect,
+  authorize("administrator"),
+  createSupervisor
 );
 
 module.exports = router;

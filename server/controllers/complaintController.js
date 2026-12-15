@@ -1,7 +1,15 @@
-const Complaint = require("../models/Complaint");
+const mongoose = require("mongoose");
 const fs = require("fs/promises");
 const axios = require("axios");
 const FormData = require("form-data");
+const Complaint = require("../models/Complaint");
+const { findMatchingRoad } = require("../services/roadMatchingService");
+const { findEligibleOfficers } = require("../services/officerSelectionService");
+
+const Road = require("../models/Road");
+const Authority = require("../models/Authority");
+const Office = require("../models/Office");
+
 
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://127.0.0.1:8000";
 
@@ -141,6 +149,79 @@ const createComplaint = async (req, res) => {
       ],
     });
 
+    // Match the complaint GPS location with a registered road
+    let roadMatch = {
+      matched: false,
+      message: "",
+    };
+
+    try {
+      const matchingRoad = await findMatchingRoad(lng, lat);
+
+      const authorityRecord = matchingRoad?.authority;
+      const officeRecord = matchingRoad?.office;
+
+      // Require an active authority and office before accepting the match
+      const validMatch =
+        matchingRoad &&
+        authorityRecord &&
+        officeRecord &&
+        authorityRecord.isActive === true &&
+        officeRecord.isActive === true &&
+        String(officeRecord.authority) === String(authorityRecord._id);
+
+      if (validMatch) {
+        // Save the matched road and its verified database references
+        complaint.roadId = matchingRoad._id;
+        complaint.authorityId = authorityRecord._id;
+        complaint.officeId = officeRecord._id;
+
+        complaint.statusHistory[0].note = `Complaint submitted by citizen. GPS matched road: ${matchingRoad.roadCode}. Awaiting administrator review.`;
+
+        roadMatch = {
+          matched: true,
+          message: "A registered road was matched successfully.",
+          road: {
+            id: matchingRoad._id,
+            name: matchingRoad.name,
+            roadCode: matchingRoad.roadCode,
+            district: matchingRoad.district,
+            authority: authorityRecord.name,
+            office: officeRecord.name,
+          },
+        };
+      } else {
+        // No sufficiently verified road match: require manual verification
+        complaint.status = "PENDING_AUTHORITY_VERIFICATION";
+
+        complaint.statusHistory.push({
+          status: "PENDING_AUTHORITY_VERIFICATION",
+          updatedBy: null,
+          note: "No suitable active road, authority and office match was found. Manual authority verification is required.",
+        });
+
+        roadMatch.message = "Manual authority verification is required.";
+      }
+
+      await complaint.save();
+    } catch (routingError) {
+      console.error("GPS road matching failed:", routingError.message);
+
+      // Keep the complaint and send it for manual verification
+      complaint.status = "PENDING_AUTHORITY_VERIFICATION";
+
+      complaint.statusHistory.push({
+        status: "PENDING_AUTHORITY_VERIFICATION",
+        updatedBy: null,
+        note: "GPS road matching could not be completed. Manual authority verification is required.",
+      });
+
+      await complaint.save();
+
+      roadMatch.message =
+        "Road matching could not be completed. Manual verification is required.";
+    }
+
     // Analyse each uploaded image sequentially
     const allDetections = [];
     const imageResults = [];
@@ -249,6 +330,7 @@ const createComplaint = async (req, res) => {
       success: true,
       message: "Road damage complaint submitted successfully.",
       aiWarning,
+      roadMatch,
       imageResults,
       complaint,
     });
@@ -513,6 +595,145 @@ const rejectComplaint = async (req, res) => {
   }
 };
 
+// @desc    Verify complaint road, authority and office
+// @route   PATCH /api/admin/complaints/:id/verify-routing
+// @access  Private (Administrator)
+
+const verifyComplaintRouting = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { roadId, authorityId, officeId } = req.body;
+
+    // Validate IDs
+    const ids = [id, roadId, authorityId, officeId];
+
+    if (ids.some((value) => !mongoose.Types.ObjectId.isValid(value))) {
+      return res.status(400).json({
+        success: false,
+        message: "One or more IDs are invalid.",
+      });
+    }
+
+    // Find complaint
+    const complaint = await Complaint.findById(id);
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Complaint not found.",
+      });
+    }
+
+    // Only allow complaints awaiting routing verification
+    if (
+      !["SUBMITTED", "PENDING_AUTHORITY_VERIFICATION", "PENDING_OFFICER_ASSIGNMENT"].includes(
+        complaint.status,
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "This complaint cannot be routing-verified in its current status.",
+      });
+    }
+
+    // Find active road, authority and office
+    const road = await Road.findOne({
+      _id: roadId,
+      isActive: true,
+    });
+
+    const authority = await Authority.findOne({
+      _id: authorityId,
+      isActive: true,
+    });
+
+    const office = await Office.findOne({
+      _id: officeId,
+      isActive: true,
+    });
+
+    if (!road || !authority || !office) {
+      return res.status(404).json({
+        success: false,
+        message: "Active road, authority or office not found.",
+      });
+    }
+
+    // Verify relationships
+    if (
+      String(road.authority) !== String(authority._id) ||
+      String(office.authority) !== String(authority._id) ||
+      (road.office && String(road.office) !== String(office._id))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "The selected road, authority and office do not match.",
+      });
+    }
+
+    // Save verified routing information
+    complaint.roadId = road._id;
+    complaint.authorityId = authority._id;
+    complaint.officeId = office._id;
+
+    // Find eligible officers
+    const eligibleOfficers = await findEligibleOfficers(complaint);
+
+    if (eligibleOfficers.length > 0) {
+      // Select officer with the lowest active workload
+      const selectedOfficer = eligibleOfficers[0].officer;
+
+      // Automatically assign the complaint
+      complaint.assignedOfficer = selectedOfficer._id;
+      complaint.assignedAt = new Date();
+      complaint.status = "ASSIGNED";
+
+      complaint.statusHistory.push({
+        status: "ASSIGNED",
+        updatedBy: req.user.id,
+        note: `Routing verified. Automatically assigned to ${selectedOfficer.fullName || selectedOfficer.email}.`,
+      });
+    } else {
+      // No eligible officer: keep it for manual assignment
+      complaint.assignedOfficer = null;
+      complaint.assignedAt = null;
+      complaint.status = "PENDING_OFFICER_ASSIGNMENT";
+
+      complaint.statusHistory.push({
+        status: "PENDING_OFFICER_ASSIGNMENT",
+        updatedBy: req.user.id,
+        note: "Routing verified, but no eligible officer was found. Manual officer assignment is required.",
+      });
+    }
+
+    await complaint.save();
+
+    return res.status(200).json({
+      success: true,
+      message:
+        eligibleOfficers.length > 0
+          ? "Routing verified and officer automatically assigned."
+          : "Routing verified. No eligible officer found; manual assignment is required.",
+      complaint,
+      assignment: {
+        automatic: eligibleOfficers.length > 0,
+        assignedOfficer:
+          eligibleOfficers.length > 0 ? eligibleOfficers[0].officer : null,
+        eligibleOfficerCount: eligibleOfficers.length,
+      },
+    });
+  } catch (error) {
+    console.error("Verify complaint routing error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to verify complaint routing.",
+    });
+  }
+};
+
+
 module.exports = {
   createComplaint,
   getMyComplaints,
@@ -521,4 +742,5 @@ module.exports = {
   getComplaintByIdForAdmin,
   approveComplaint,
   rejectComplaint,
+  verifyComplaintRouting,
 };

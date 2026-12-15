@@ -140,7 +140,74 @@ const getAllRoads = async (req, res) => {
   }
 };
 
+// ==========================================
+// UPDATE ROAD AREA
+// ==========================================
+
+const updateRoadArea = async (req, res) => {
+  try {
+    const { areaId } = req.body;
+    const { id } = req.params;
+
+    if (!areaId) {
+      return res.status(400).json({
+        success: false,
+        message: "Area ID is required.",
+      });
+    }
+
+    const Area = require("../models/Area");
+
+    const road = await Road.findById(id);
+
+    if (!road) {
+      return res.status(404).json({
+        success: false,
+        message: "Road not found.",
+      });
+    }
+
+    const area = await Area.findOne({
+      _id: areaId,
+      isActive: true,
+      office: road.office,
+    });
+
+    if (!area) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "The selected Area is inactive or does not belong to this Road's office.",
+      });
+    }
+
+    road.area = area._id;
+    await road.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Road Area updated successfully.",
+      road,
+    });
+  } catch (error) {
+    console.error("Update road area error:", error);
+
+    if (error.name === "CastError") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid Road ID or Area ID.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to update Road Area.",
+    });
+  }
+};
+
 module.exports = {
   createRoad,
   getAllRoads,
+  updateRoadArea,
 };

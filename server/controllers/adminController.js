@@ -2,6 +2,14 @@ const ApprovedEmailDomain = require("../models/ApprovedEmailDomain");
 const User = require("../models/User");
 const OfficerProfile = require("../models/OfficerProfile");
 
+const bcrypt = require("bcryptjs");
+const mongoose = require("mongoose");
+
+const Position = require("../models/Position");
+const Authority = require("../models/Authority");
+const Office = require("../models/Office");
+const Area = require("../models/Area");
+
 // ==========================================
 // APPROVED EMAIL DOMAIN MANAGEMENT
 // ==========================================
@@ -448,6 +456,153 @@ const updateOfficerAccountStatus = async (req, res) => {
 
 
 // ==========================================
+// SUPERVISOR ACCOUNT MANAGEMENT
+// ==========================================
+
+const createSupervisor = async (req, res) => {
+  try {
+    const {
+      fullName,
+      email,
+      password,
+      phone,
+      authority,
+      office,
+      area,
+      position,
+    } = req.body;
+
+    // Validate required fields
+    if (
+      !fullName ||
+      !email ||
+      !password ||
+      !authority ||
+      !office ||
+      !area ||
+      !position
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide all required supervisor details.",
+      });
+    }
+
+    if (password.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must contain at least 8 characters.",
+      });
+    }
+
+    // Validate MongoDB IDs
+    const ids = [authority, office, area, position];
+
+    if (!ids.every((id) => mongoose.Types.ObjectId.isValid(id))) {
+      return res.status(400).json({
+        success: false,
+        message: "One or more organisation IDs are invalid.",
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    // Check duplicate email
+    const existingUser = await User.findOne({
+      email: normalizedEmail,
+    });
+
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: "An account with this email already exists.",
+      });
+    }
+
+    // Verify organisation records
+    const [authorityRecord, officeRecord, areaRecord, positionRecord] =
+      await Promise.all([
+        Authority.findById(authority),
+        Office.findById(office),
+        Area.findById(area),
+        Position.findById(position),
+      ]);
+
+    if (!authorityRecord || !officeRecord || !areaRecord) {
+      return res.status(404).json({
+        success: false,
+        message: "Authority, office or area record not found.",
+      });
+    }
+
+    // Supervisor position must have review permission
+    if (
+      !positionRecord ||
+      !positionRecord.isActive ||
+      positionRecord.canReviewEscalations !== true
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Selected position is not authorised to review escalations.",
+      });
+    }
+
+    // Hash password
+    const hashedPassword = await bcrypt.hash(password, 12);
+
+    // Create supervisor account
+    const supervisor = await User.create({
+      fullName: fullName.trim(),
+      email: normalizedEmail,
+      password: hashedPassword,
+      phone,
+      role: "supervisor",
+      authority,
+      office,
+      area,
+      position,
+      supervisor: null,
+      isActive: true,
+      isEmailVerified: true,
+      officerVerificationStatus: "APPROVED",
+      officerVerifiedBy: req.user._id,
+      officerVerifiedAt: new Date(),
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Supervisor account created successfully.",
+      supervisor: {
+        id: supervisor._id,
+        fullName: supervisor.fullName,
+        email: supervisor.email,
+        role: supervisor.role,
+        authority: supervisor.authority,
+        office: supervisor.office,
+        area: supervisor.area,
+        position: supervisor.position,
+      },
+    });
+  } catch (error) {
+    console.error("Create supervisor error:", error);
+
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "This email is already registered.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Server error while creating supervisor.",
+    });
+  }
+};
+
+
+
+// ==========================================
 // EXPORT CONTROLLER FUNCTIONS
 // ==========================================
 
@@ -467,4 +622,7 @@ module.exports = {
 
     // Admin officer account status management functions
     updateOfficerAccountStatus,
+
+    // Supervisor account management functions
+    createSupervisor,
 };
