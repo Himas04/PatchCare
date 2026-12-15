@@ -163,6 +163,7 @@ const complaintSchema = new mongoose.Schema(
         "REJECTED",
         "AI_ANALYSIS",
         "PENDING_AUTHORITY_VERIFICATION",
+        "PENDING_OFFICER_ASSIGNMENT",
         "ASSIGNED",
         "UNDER_REVIEW",
         "IN_PROGRESS",

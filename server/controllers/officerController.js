@@ -1,0 +1,149 @@
+const mongoose = require("mongoose");
+const Complaint = require("../models/Complaint");
+
+// Get complaints assigned to the logged-in officer
+const getMyAssignedComplaints = async (req, res) => {
+  try {
+    const officerId = req.user._id || req.user.id;
+
+    const complaints = await Complaint.find({
+      assignedOfficer: officerId,
+    })
+      .populate("citizen", "fullName email")
+      .populate("roadId", "name roadCode district")
+      .populate("authorityId", "name code")
+      .populate("officeId", "name code")
+      .sort({ updatedAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: complaints.length,
+      complaints,
+    });
+  } catch (error) {
+    console.error("Get assigned complaints error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve assigned complaints.",
+    });
+  }
+};
+
+// Get one complaint assigned to the logged-in officer
+const getAssignedComplaintById = async (req, res) => {
+  try {
+    const officerId = req.user._id || req.user.id;
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID.",
+      });
+    }
+
+    const complaint = await Complaint.findOne({
+      _id: id,
+      assignedOfficer: officerId,
+    })
+      .populate("citizen", "fullName email")
+      .populate("roadId", "name roadCode district")
+      .populate("authorityId", "name code")
+      .populate("officeId", "name code");
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Assigned complaint not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      complaint,
+    });
+  } catch (error) {
+    console.error("Get assigned complaint error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve complaint details.",
+    });
+  }
+};
+
+// Update complaint progress
+const updateComplaintProgress = async (req, res) => {
+  try {
+    const officerId = req.user._id || req.user.id;
+    const { id } = req.params;
+    const { status, note } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID.",
+      });
+    }
+
+    const allowedTransitions = {
+      ASSIGNED: "UNDER_REVIEW",
+      UNDER_REVIEW: "IN_PROGRESS",
+    };
+
+    const complaint = await Complaint.findOne({
+      _id: id,
+      assignedOfficer: officerId,
+    });
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Assigned complaint not found.",
+      });
+    }
+
+    const expectedNextStatus = allowedTransitions[complaint.status];
+
+    if (!expectedNextStatus || status !== expectedNextStatus) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid status transition. Current status: ${complaint.status}.`,
+        expectedNextStatus: expectedNextStatus || null,
+      });
+    }
+
+    complaint.status = status;
+
+    complaint.statusHistory.push({
+      status,
+      updatedBy: officerId,
+      note: typeof note === "string" ? note.trim() : "",
+      updatedAt: new Date(),
+    });
+
+    complaint.escalation.lastQualifyingUpdateAt = new Date();
+
+    await complaint.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `Complaint status updated to ${status}.`,
+      complaint,
+    });
+  } catch (error) {
+    console.error("Update complaint progress error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to update complaint progress.",
+    });
+  }
+};
+
+module.exports = {
+  getMyAssignedComplaints,
+  getAssignedComplaintById,
+  updateComplaintProgress,
+};

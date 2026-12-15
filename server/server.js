@@ -7,6 +7,8 @@ const aiRoutes = require("./routes/aiRoutes");
 const authRoutes = require("./routes/authRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const complaintRoutes = require("./routes/complaintRoutes");
+const officerRoutes = require("./routes/officerRoutes");
+const supervisorRoutes = require("./routes/supervisorRoutes");
 
 
 const app = express();
@@ -27,6 +29,12 @@ app.use("/api/admin", adminRoutes);
 
 // Complaint routes
 app.use("/api/complaints", complaintRoutes);
+
+// Officer routes
+app.use("/api/officers", officerRoutes)
+
+// Supervisor routes
+app.use("/api/supervisor", supervisorRoutes);
 
 // Health check
 app.get("/health", (req, res) => {

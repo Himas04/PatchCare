@@ -52,6 +52,12 @@ const userSchema = new mongoose.Schema(
       default: null,
     },
 
+    area: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Area",
+      default: null,
+    },
+
     position: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Position",

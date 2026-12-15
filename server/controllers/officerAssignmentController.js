@@ -1,10 +1,12 @@
 const mongoose = require("mongoose");
+const Complaint = require("../models/Complaint");
 
+const { findEligibleOfficers } = require("../services/officerSelectionService");
 const User = require("../models/User");
 const Authority = require("../models/Authority");
 const Office = require("../models/Office");
 const Position = require("../models/Position");
-const Road = require("../models/Road");
+const Area = require("../models/Area");
 const OfficerProfile = require("../models/OfficerProfile");
 
 // ==========================================
@@ -16,7 +18,7 @@ const assignOfficer = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const { authorityId, officeId, positionId, supervisorId, assignedRoadIds } =
+    const { authorityId, officeId, areaId, positionId, supervisorId } =
       req.body;
 
     // Validate officer ID
@@ -31,23 +33,16 @@ const assignOfficer = async (req, res) => {
     if (
       !authorityId ||
       !officeId ||
-      !positionId ||
-      !Array.isArray(assignedRoadIds) ||
-      assignedRoadIds.length === 0
+      !areaId ||
+      !positionId 
     ) {
       return res.status(400).json({
         success: false,
-        message:
-          "Authority, office, position and at least one road are required.",
+        message: "Authority, office, area and position are required.",
       });
     }
 
-    const idsToValidate = [
-      authorityId,
-      officeId,
-      positionId,
-      ...assignedRoadIds,
-    ];
+    const idsToValidate = [authorityId, officeId,areaId, positionId];
 
     if (
       idsToValidate.some((value) => !mongoose.Types.ObjectId.isValid(value))
@@ -57,9 +52,6 @@ const assignOfficer = async (req, res) => {
         message: "One or more assignment IDs are invalid.",
       });
     }
-
-    // Prevent duplicate road IDs
-    const uniqueRoadIds = [...new Set(assignedRoadIds.map(String))];
 
     // Find officer
     const officer = await User.findOne({
@@ -106,6 +98,21 @@ const assignOfficer = async (req, res) => {
         success: false,
         message:
           "The selected office does not belong to this authority or is inactive.",
+      });
+    }
+
+    // Find active area belonging to the selected office
+    const area = await Area.findOne({
+      _id: areaId,
+      office: office._id,
+      isActive: true,
+    });
+
+    if (!area) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "The selected area does not belong to this office or is inactive.",
       });
     }
 
@@ -170,22 +177,6 @@ const assignOfficer = async (req, res) => {
       }
     }
 
-    // Find and validate assigned roads
-    const roads = await Road.find({
-      _id: { $in: uniqueRoadIds },
-      authority: authority._id,
-      isActive: true,
-      $or: [{ office: office._id }, { office: null }],
-    });
-
-    if (roads.length !== uniqueRoadIds.length) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "One or more roads are inactive, invalid or do not belong to the selected authority and office.",
-      });
-    }
-
     // Find existing officer profile
     const profile = await OfficerProfile.findOne({
       user: officer._id,
@@ -201,18 +192,19 @@ const assignOfficer = async (req, res) => {
     // Update User assignment
     officer.authority = authority._id;
     officer.office = office._id;
+    officer.area = area._id;
     officer.position = position._id;
     officer.supervisor = supervisor ? supervisor._id : null;
-    officer.assignedRoads = roads.map((road) => road._id);
+    officer.assignedRoads = [];
 
     await officer.save();
 
     // Keep existing OfficerProfile fields synchronised
-    profile.authorityName = authority.name;
-    profile.officeName = office.name;
-    profile.positionTitle = position.positionName;
-    profile.supervisor = supervisor ? supervisor._id : null;
-    profile.assignedAreas = [...new Set(roads.map((road) => road.district))];
+   profile.authorityName = authority.name;
+   profile.officeName = office.name;
+   profile.positionTitle = position.positionName;
+   profile.supervisor = supervisor ? supervisor._id : null;
+   profile.assignedAreas = [area.name];
 
     await profile.save();
 
@@ -221,6 +213,7 @@ const assignOfficer = async (req, res) => {
       .select("-password")
       .populate("authority")
       .populate("office")
+      .populate("area")
       .populate("position")
       .populate("supervisor", "fullName email")
       .populate("assignedRoads");
@@ -240,6 +233,61 @@ const assignOfficer = async (req, res) => {
   }
 };
 
+const getEligibleOfficersForComplaint = async (req, res) => {
+  try {
+    const { complaintId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(complaintId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID.",
+      });
+    }
+
+    const complaint = await Complaint.findById(complaintId);
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Complaint not found.",
+      });
+    }
+
+    if (complaint.status !== "PENDING_OFFICER_ASSIGNMENT") {
+      return res.status(400).json({
+        success: false,
+        message: "This complaint is not waiting for officer assignment.",
+      });
+    }
+
+    if (!complaint.roadId || !complaint.authorityId || !complaint.officeId) {
+      return res.status(400).json({
+        success: false,
+        message: "Complaint routing must be verified first.",
+      });
+    }
+
+    const eligibleOfficers = await findEligibleOfficers(complaint);
+
+    return res.status(200).json({
+      success: true,
+      count: eligibleOfficers.length,
+      officers: eligibleOfficers.map((item) => ({
+        officer: item.officer,
+        activeComplaintCount: item.activeComplaintCount,
+      })),
+    });
+  } catch (error) {
+    console.error("Get eligible officers error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve eligible officers.",
+    });
+  }
+};
+
 module.exports = {
   assignOfficer,
+  getEligibleOfficersForComplaint,
 };
