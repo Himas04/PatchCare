@@ -37,7 +37,7 @@ app.use("/api/complaints", complaintRoutes);
 app.use("/api/officers", officerRoutes)
 
 // Supervisor routes
-app.use("/api/supervisor", supervisorRoutes);
+app.use("/api/supervisors", supervisorRoutes);
 
 // Road routes
 app.use("/api/roads", roadRoutes);
