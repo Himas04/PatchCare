@@ -20,3 +20,5 @@ node_modules/
 
 # Model training outputs (if not required)
 runs/
+
+desktop.ini
