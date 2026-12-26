@@ -21,4 +21,8 @@ node_modules/
 # Model training outputs (if not required)
 runs/
 
+# Logs
 desktop.ini
+
+# Uploaded files
+uploads/
