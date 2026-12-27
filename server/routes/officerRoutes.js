@@ -5,6 +5,7 @@ const {
   getMyAssignedComplaints,
   getAssignedComplaintById,
   updateComplaintProgress,
+  acknowledgeComplaint,
 } = require("../controllers/officerController");
 
 const { createInspection } = require("../controllers/inspectionController");
@@ -54,6 +55,14 @@ router.post(
     { name: "afterImages", maxCount: 3 },
   ]),
   submitRepairEvidence
+);
+
+// Acknowledge an assigned complaint
+router.patch(
+  "/:id/acknowledge",
+  protect,
+  authorize("officer"),
+  acknowledgeComplaint,
 );
 
 module.exports = router;

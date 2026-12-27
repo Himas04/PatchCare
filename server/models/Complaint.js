@@ -224,6 +224,11 @@ const complaintSchema = new mongoose.Schema(
         ref: "User",
         default: null,
       },
+      notificationStatus: {
+        type: String,
+        enum: ["PENDING", "SENT", "FAILED"],
+        default: null,
+      },
     },
   },
   {

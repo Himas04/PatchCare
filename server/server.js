@@ -10,6 +10,7 @@ const complaintRoutes = require("./routes/complaintRoutes");
 const officerRoutes = require("./routes/officerRoutes");
 const supervisorRoutes = require("./routes/supervisorRoutes");
 const roadRoutes = require("./routes/roadRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
 
 const { startEscalationService } = require("./services/escalationService");
 
@@ -41,6 +42,9 @@ app.use("/api/supervisors", supervisorRoutes);
 
 // Road routes
 app.use("/api/roads", roadRoutes);
+
+// Notification routes
+app.use("/api/notifications", notificationRoutes);
 
 // Health check
 app.get("/health", (req, res) => {

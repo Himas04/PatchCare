@@ -91,6 +91,17 @@ const createInspection = async (req, res) => {
       recommendedAction: recommendedAction || "",
     });
 
+    // Reset the escalation timer after a successful inspection
+    const qualifyingUpdateDate = new Date();
+
+    complaint.escalation.lastQualifyingUpdateAt = qualifyingUpdateDate;
+
+    complaint.escalation.nextEscalationAt = new Date(
+      qualifyingUpdateDate.getTime() + 10 * 24 * 60 * 60 * 1000,
+    );
+
+    await complaint.save();
+
     const populatedInspection = await Inspection.findById(inspection._id)
       .populate("officer", "fullName email")
       .populate("complaint", "complaintId status description");

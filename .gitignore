@@ -26,3 +26,6 @@ desktop.ini
 
 # Uploaded files
 uploads/
+
+# escalationServicebackup.js
+server/services/escalationServicebackup.js

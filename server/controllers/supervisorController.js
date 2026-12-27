@@ -199,10 +199,12 @@ const reviewCompletionEvidence = async (req, res) => {
     evidence.reviewNote = reviewNote?.trim() || "";
 
     await evidence.save();
-
-    // Update complaint history
+    // Update complaint history and escalation timing
     if (decision === "APPROVED") {
       complaint.status = "CLOSED";
+
+      // Stop escalation for closed complaints
+      complaint.escalation.nextEscalationAt = null;
 
       complaint.statusHistory.push({
         status: "CLOSED",
@@ -211,6 +213,9 @@ const reviewCompletionEvidence = async (req, res) => {
       });
     } else {
       // Keep the complaint in verification until further evidence is submitted
+      complaint.escalation.lastQualifyingUpdateAt = new Date();
+      complaint.escalation.nextEscalationAt = null;
+
       complaint.statusHistory.push({
         status: "COMPLETION_VERIFICATION",
         updatedBy: reviewer._id,
