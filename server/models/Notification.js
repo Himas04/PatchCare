@@ -9,9 +9,36 @@ const notificationSchema = new mongoose.Schema(
       required: true,
     },
 
+    sender: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    instructionStatus: {
+      type: String,
+      enum: ["PENDING", "ACKNOWLEDGED"],
+      default: null,
+    },
+
+    acknowledgedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    acknowledgedAt: {
+      type: Date,
+      default: null,
+    },
+
     type: {
       type: String,
-      enum: ["COMPLAINT_ESCALATED"],
+      enum: [
+        "COMPLAINT_ESCALATED",
+        "SUPERVISOR_INSTRUCTION",
+        "INSTRUCTION_ACKNOWLEDGED",
+      ],
       required: true,
     },
 
@@ -35,7 +62,7 @@ const notificationSchema = new mongoose.Schema(
 
     escalationLevel: {
       type: Number,
-      required: true,
+      default: null,
     },
 
     isRead: {
@@ -50,7 +77,7 @@ const notificationSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-  }
+  },
 );
 
 // Prevent duplicate notifications for the same escalation event.
@@ -63,7 +90,10 @@ notificationSchema.index(
   },
   {
     unique: true,
-  }
+    partialFilterExpression: {
+      type: "COMPLAINT_ESCALATED",
+    },
+  },
 );
 
 module.exports = mongoose.model("Notification", notificationSchema);

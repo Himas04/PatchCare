@@ -1,5 +1,7 @@
 const mongoose = require("mongoose");
 const Complaint = require("../models/Complaint");
+const Notification = require("../models/Notification");
+const User = require("../models/User");
 
 // Get complaints assigned to the logged-in officer
 const getMyAssignedComplaints = async (req, res) => {
@@ -233,9 +235,108 @@ const acknowledgeComplaint = async (req, res) => {
   }
 };
 
+// Acknowledge a supervisor instruction
+const acknowledgeSupervisorInstruction = async (req, res) => {
+  try {
+    const officerId = req.user._id || req.user.id;
+    const { notificationId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(notificationId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid notification ID.",
+      });
+    }
+
+    const notification = await Notification.findOne({
+      _id: notificationId,
+      recipient: officerId,
+      type: "SUPERVISOR_INSTRUCTION",
+    });
+
+    if (!notification) {
+      return res.status(404).json({
+        success: false,
+        message: "Supervisor instruction not found.",
+      });
+    }
+
+    if (notification.instructionStatus !== "PENDING") {
+      return res.status(409).json({
+        success: false,
+        message: "This instruction has already been acknowledged.",
+      });
+    }
+
+    const complaint = await Complaint.findOne({
+      _id: notification.complaint,
+      assignedOfficer: officerId,
+    });
+
+    if (!complaint) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not assigned to this complaint.",
+      });
+    }
+
+    const supervisor = await User.findOne({
+      _id: notification.sender,
+      isActive: true,
+      role: "supervisor",
+    });
+
+    if (
+      !supervisor ||
+      !req.user.supervisor ||
+      req.user.supervisor.toString() !== supervisor._id.toString()
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "This instruction is not from your authorized supervisor.",
+      });
+    }
+
+    const acknowledgedAt = new Date();
+
+    notification.instructionStatus = "ACKNOWLEDGED";
+    notification.acknowledgedBy = officerId;
+    notification.acknowledgedAt = acknowledgedAt;
+    notification.isRead = true;
+    notification.readAt = acknowledgedAt;
+
+    await notification.save();
+
+    await Notification.create({
+      recipient: supervisor._id,
+      sender: officerId,
+      type: "INSTRUCTION_ACKNOWLEDGED",
+      title: "Instruction Acknowledged",
+      message: `The officer has acknowledged your instruction for complaint ${complaint.complaintId}.`,
+      complaint: complaint._id,
+      escalationLevel: null,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Supervisor instruction acknowledged successfully.",
+      notification,
+    });
+  } catch (error) {
+    console.error("Acknowledge supervisor instruction error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to acknowledge supervisor instruction.",
+    });
+  }
+};
+
 module.exports = {
   getMyAssignedComplaints,
   getAssignedComplaintById,
   updateComplaintProgress,
   acknowledgeComplaint,
+  acknowledgeSupervisorInstruction,
+
 };

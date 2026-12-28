@@ -27,9 +27,9 @@ const protect = async (req, res, next) => {
     }
 
     // Find the latest user information in MongoDB
-    const user = await User.findById(decoded.id).select(
-      "role isActive officerVerificationStatus",
-    );
+   const user = await User.findById(decoded.id).select(
+     "role isActive officerVerificationStatus supervisor",
+   );
 
     if (!user) {
       return res.status(401).json({
@@ -58,10 +58,11 @@ const protect = async (req, res, next) => {
     }
 
     // Store current database user information
-    req.user = {
-      id: user._id.toString(),
-      role: String(user.role).trim().toLowerCase(),
-    };
+   req.user = {
+     id: user._id.toString(),
+     role: String(user.role).trim().toLowerCase(),
+     supervisor: user.supervisor ? user.supervisor.toString() : null,
+   };
 
     next();
   } catch (error) {
