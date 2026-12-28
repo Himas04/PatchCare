@@ -92,6 +92,32 @@ const createOffice = async (req, res) => {
   }
 };
 
+// ==========================================
+// GET ALL OFFICES
+// ==========================================
+
+const getAllOffices = async (req, res) => {
+  try {
+    const offices = await Office.find({ isActive: true })
+      .populate("authority", "name code")
+      .sort({ name: 1 });
+
+    return res.status(200).json({
+      success: true,
+      count: offices.length,
+      offices,
+    });
+  } catch (error) {
+    console.error("Get offices error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Server error while retrieving offices.",
+    });
+  }
+};
+
 module.exports = {
   createOffice,
+  getAllOffices,
 };

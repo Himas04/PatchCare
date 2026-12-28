@@ -4,6 +4,7 @@ const Complaint = require("../models/Complaint");
 const RepairEvidence = require("../models/RepairEvidence");
 const User = require("../models/User");
 const Position = require("../models/Position");
+const Notification = require("../models/Notification");
 
 // Check whether the logged-in user can review this evidence
 const canReviewEvidence = async (reviewer, officer) => {
@@ -199,10 +200,12 @@ const reviewCompletionEvidence = async (req, res) => {
     evidence.reviewNote = reviewNote?.trim() || "";
 
     await evidence.save();
-
-    // Update complaint history
+    // Update complaint history and escalation timing
     if (decision === "APPROVED") {
       complaint.status = "CLOSED";
+
+      // Stop escalation for closed complaints
+      complaint.escalation.nextEscalationAt = null;
 
       complaint.statusHistory.push({
         status: "CLOSED",
@@ -211,6 +214,9 @@ const reviewCompletionEvidence = async (req, res) => {
       });
     } else {
       // Keep the complaint in verification until further evidence is submitted
+      complaint.escalation.lastQualifyingUpdateAt = new Date();
+      complaint.escalation.nextEscalationAt = null;
+
       complaint.statusHistory.push({
         status: "COMPLETION_VERIFICATION",
         updatedBy: reviewer._id,
@@ -326,8 +332,132 @@ const getMyEscalatedComplaints = async (req, res) => {
   }
 };
 
+// Send an instruction to the officer handling an escalated complaint
+const sendOfficerInstruction = async (req, res) => {
+  try {
+    const supervisorId = req.user._id || req.user.id;
+    const { complaintId } = req.params;
+    const { message } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(complaintId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID.",
+      });
+    }
+
+    if (typeof message !== "string" || !message.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide an instruction message.",
+      });
+    }
+
+    if (message.trim().length > 2000) {
+      return res.status(400).json({
+        success: false,
+        message: "Instruction message cannot exceed 2000 characters.",
+      });
+    }
+
+    const supervisor = await User.findOne({
+      _id: supervisorId,
+      role: "supervisor",
+      isActive: true,
+    });
+
+    if (!supervisor) {
+      return res.status(403).json({
+        success: false,
+        message: "Only active supervisors can send instructions.",
+      });
+    }
+
+    const position = await Position.findOne({
+      _id: supervisor.position,
+      isActive: true,
+      canReviewEscalations: true,
+    });
+
+    if (!position) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to manage escalated complaints.",
+      });
+    }
+
+    const complaint = await Complaint.findOne({
+      _id: complaintId,
+      "escalation.escalatedTo": supervisorId,
+    });
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "This escalated complaint was not found under your supervision.",
+      });
+    }
+
+    if (
+      ["CLOSED", "REJECTED"].includes(complaint.status) ||
+      complaint.status === "RESOLVED"
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Instructions cannot be sent for a closed or resolved complaint.",
+      });
+    }
+
+    if (!complaint.assignedOfficer) {
+      return res.status(400).json({
+        success: false,
+        message: "No officer is assigned to this complaint.",
+      });
+    }
+
+    const officer = await User.findOne({
+      _id: complaint.assignedOfficer,
+      role: "officer",
+      isActive: true,
+      supervisor: supervisorId,
+    });
+
+    if (!officer) {
+      return res.status(400).json({
+        success: false,
+        message: "The assigned officer is not an active officer under your supervision.",
+      });
+    }
+
+    const notification = await Notification.create({
+      recipient: officer._id,
+      sender: supervisorId,
+      type: "SUPERVISOR_INSTRUCTION",
+      title: "Supervisor Instruction",
+      message: message.trim(),
+      complaint: complaint._id,
+      escalationLevel: null,
+      instructionStatus: "PENDING",
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Instruction sent to the assigned officer successfully.",
+      notification,
+    });
+  } catch (error) {
+    console.error("Send officer instruction error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to send instruction.",
+    });
+  }
+};
+
 module.exports = {
   getPendingCompletionReviews,
   reviewCompletionEvidence,
   getMyEscalatedComplaints,
+  sendOfficerInstruction,
 };

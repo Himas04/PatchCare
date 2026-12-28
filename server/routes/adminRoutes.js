@@ -36,7 +36,10 @@ const {
 } = require("../controllers/authorityController");
 
 // Office management
-const { createOffice } = require("../controllers/officeController");
+const {
+  createOffice,
+  getAllOffices,
+} = require("../controllers/officeController");
 
 // Road management
 const { createRoad, getAllRoads, updateRoadArea } = require("../controllers/roadController");
@@ -189,6 +192,8 @@ router.get(
 
 // Admin office management
 router.post("/offices", protect, authorize("administrator"), createOffice);
+
+router.get("/offices", protect, authorize("administrator"), getAllOffices);
 
 // ROAD MANAGEMENT
 router.post(

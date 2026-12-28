@@ -4,6 +4,7 @@ const {
   getPendingCompletionReviews,
   reviewCompletionEvidence,
   getMyEscalatedComplaints,
+  sendOfficerInstruction,
 } = require("../controllers/supervisorController");
 
 const { protect, authorize } = require("../middleware/authMiddleware");
@@ -32,4 +33,13 @@ router.get(
   authorize("supervisor", "administrator", "officer"),
   getMyEscalatedComplaints,
 );
+
+// Send instruction to an officer regarding a complaint
+router.post(
+  "/escalated-complaints/:complaintId/instructions",
+  protect,
+  authorize("supervisor"),
+  sendOfficerInstruction,
+);
+
 module.exports = router;
